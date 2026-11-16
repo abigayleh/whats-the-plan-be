@@ -3,6 +3,7 @@ const { Prisma } = require('@prisma/client');
 const prisma = require('../lib/prisma');
 const { serializeTask } = require('./lists');
 const { expandOccurrences, isValidRule, withoutSkipped } = require('../lib/recurrence');
+const { resolveOccurrenceDates } = require('../lib/occurrenceDates');
 const { loadListAccess } = require('../lib/listAccess');
 const { sendPushToUser } = require('../lib/push');
 
@@ -24,17 +25,19 @@ const memberGroups = async (userId) =>
 const anchorOf = (task) => task.scheduledStart || task.dueDate;
 
 // Expands a task into calendar instances, reusing the event expander via its anchor.
-function expandTask(task, windowStart, windowEnd) {
+// `tz` is the viewer's zone (req.timeZone), so occurrences land on their calendar days.
+function expandTask(task, windowStart, windowEnd, tz) {
   const start = anchorOf(task);
   if (!start) return [];
   const shim = { startAt: start, endAt: task.scheduledEnd || start, recurrenceRule: task.recurrenceRule };
   const isRecurring = isValidRule(task.recurrenceRule);
 
   const base = serializeTask(task);
-  const completed = new Set(base.completedDates);
+  const resolved = (dates) => resolveOccurrenceDates(task, dates, windowStart, windowEnd, tz);
+  const completed = resolved(base.completedDates);
   // Days removed from the series stop expanding entirely — the calendar must never draw a
   // day the list says is gone.
-  return withoutSkipped(expandOccurrences(shim, windowStart, windowEnd), base.skippedDates)
+  return withoutSkipped(expandOccurrences(shim, windowStart, windowEnd, tz), [...resolved(base.skippedDates)])
     .map((occ) => ({
       ...base,
       // A recurring series never completes as a whole — each day's done state is per-occurrence.
@@ -80,7 +83,7 @@ router.get('/calendar', async (req, res) => {
     include: { ...taskInclude, list: { select: { groupId: true } } },
     orderBy: { dueDate: 'asc' },
   });
-  res.json(tasks.flatMap((task) => expandTask(task, startDate, endDate)));
+  res.json(tasks.flatMap((task) => expandTask(task, startDate, endDate, req.timeZone)));
 });
 
 // Nudges the assignee with a push, for a to-do someone else is waiting on. Viewing rights are

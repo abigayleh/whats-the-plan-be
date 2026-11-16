@@ -14,6 +14,7 @@ const itinerariesRouter = require('./routes/itineraries');
 const geocodeRouter = require('./routes/geocode');
 const { router: pagesRouter } = require('./routes/pages');
 const requireAuth = require('./middleware/requireAuth');
+const timeZone = require('./middleware/timeZone');
 const { tagDemoAccountErrors } = require('./lib/sentry');
 
 // Builds the Express app (routes + middleware) with no server or socket attached, so tests
@@ -21,6 +22,7 @@ const { tagDemoAccountErrors } = require('./lib/sentry');
 const app = express();
 app.use(cors({ origin: process.env.CORS_ORIGIN || 'http://localhost:5173' }));
 app.use(express.json());
+app.use(timeZone);
 
 app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok' });

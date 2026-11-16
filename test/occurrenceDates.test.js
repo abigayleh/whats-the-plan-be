@@ -41,30 +41,30 @@ describe('occurrenceOnDay', () => {
 
 describe('toggleOccurrenceDate', () => {
   it('adds a day that is not yet ticked', () => {
-    const next = toggleOccurrenceDate([], new Date(2026, 9, 12, 9, 0));
+    const next = toggleOccurrenceDate(task(), [], new Date(2026, 9, 12, 9, 0));
     expect(next).toEqual([iso(2026, 9, 12, 9, 0)]);
   });
 
   it('removes a day that is already ticked', () => {
     const existing = [iso(2026, 9, 12, 9, 0)];
-    expect(toggleOccurrenceDate(existing, new Date(2026, 9, 12, 9, 0))).toEqual([]);
+    expect(toggleOccurrenceDate(task(), existing, new Date(2026, 9, 12, 9, 0))).toEqual([]);
   });
 
   // The bug this exists for: an instant that drifted by an hour used to append a duplicate
   // for a day already ticked, so the row could never be un-ticked.
   it('clears a day even when the stored instant drifted', () => {
     const existing = [iso(2026, 9, 12, 8, 0)];
-    expect(toggleOccurrenceDate(existing, new Date(2026, 9, 12, 9, 0))).toEqual([]);
+    expect(toggleOccurrenceDate(task(), existing, new Date(2026, 9, 12, 9, 0))).toEqual([]);
   });
 
   it('leaves other days untouched', () => {
     const existing = [iso(2026, 9, 5, 9, 0), iso(2026, 9, 12, 9, 0)];
-    expect(toggleOccurrenceDate(existing, new Date(2026, 9, 12, 9, 0)))
+    expect(toggleOccurrenceDate(task(), existing, new Date(2026, 9, 12, 9, 0)))
       .toEqual([iso(2026, 9, 5, 9, 0)]);
   });
 
   it('tolerates a null list', () => {
-    expect(toggleOccurrenceDate(null, new Date(2026, 9, 12, 9, 0)))
+    expect(toggleOccurrenceDate(task(), null, new Date(2026, 9, 12, 9, 0)))
       .toEqual([iso(2026, 9, 12, 9, 0)]);
   });
 });

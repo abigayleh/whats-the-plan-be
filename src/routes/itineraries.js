@@ -307,7 +307,7 @@ router.get('/:id/tasks', async (req, res) => {
     include: { attachments: true, assignee: true, list: { select: { groupId: true, itineraryId: true } } },
     orderBy: { dueDate: 'asc' },
   });
-  res.json(tasks.flatMap((task) => expandTask(task, startDate, endDate)));
+  res.json(tasks.flatMap((task) => expandTask(task, startDate, endDate, req.timeZone)));
 });
 
 router.post('/:id/events', async (req, res) => {

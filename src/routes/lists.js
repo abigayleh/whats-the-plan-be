@@ -4,7 +4,7 @@ const { getMembership } = require('../lib/membership');
 const { loadListAccess, loadEditableTask, isValidAssignee } = require('../lib/listAccess');
 const { serializeAttachment, publicUser } = require('../lib/serializers');
 const { isValidRule, snapToOccurrence } = require('../lib/recurrence');
-const { remapOccurrenceDates, toggleOccurrenceDate } = require('../lib/occurrenceDates');
+const { remapOccurrenceDates, matchesOccurrence, toggleOccurrenceDate } = require('../lib/occurrenceDates');
 const { isValidSubtasks } = require('../lib/subtasks');
 const { emitToGroup, emitToUser } = require('../socket');
 
@@ -334,8 +334,8 @@ router.patch('/:listId/tasks/:id', async (req, res) => {
     if (isNaN(sent.getTime())) return res.status(400).json({ error: 'Invalid occurrenceDate' });
     // The client may only know which day it means (ticking a missed occurrence from Overdue),
     // and can't reproduce the expansion's exact time-of-day across timezones — so snap.
-    const occurrence = snapToOccurrence(result.task, sent);
-    const next = toggleOccurrenceDate(result.task.completedDates, occurrence);
+    const occurrence = snapToOccurrence(result.task, sent, req.timeZone);
+    const next = toggleOccurrenceDate(result.task, result.task.completedDates, occurrence, req.timeZone);
     const task = await prisma.task.update({
       where: { id: req.params.id }, data: { completedDates: next }, include: taskInclude,
     });
@@ -352,11 +352,12 @@ router.patch('/:listId/tasks/:id', async (req, res) => {
     if (isNaN(sent.getTime())) return res.status(400).json({ error: 'Invalid skipDate' });
     if (!isValidRule(result.task.recurrenceRule))
       return res.status(400).json({ error: 'Only a recurring to-do has days to skip' });
-    const iso = snapToOccurrence(result.task, sent).toISOString();
+    const occurrence = snapToOccurrence(result.task, sent, req.timeZone);
+    const isThis = matchesOccurrence(result.task, occurrence, req.timeZone);
     const current = result.task.skippedDates || [];
-    const next = current.includes(iso) ? current : [...current, iso];
+    const next = current.some(isThis) ? current : [...current, occurrence.toISOString()];
     // A skipped day can't also be a completed one.
-    const completed = (result.task.completedDates || []).filter((d) => d !== iso);
+    const completed = (result.task.completedDates || []).filter((d) => !isThis(d));
     const task = await prisma.task.update({
       where: { id: req.params.id },
       data: { skippedDates: next, completedDates: completed },
@@ -381,8 +382,8 @@ router.patch('/:listId/tasks/:id', async (req, res) => {
   if (SCHEDULE_KEYS.some((k) => k in data)) {
     const next = { ...result.task, ...data };
     if (next.recurrenceRule) {
-      data.completedDates = remapOccurrenceDates(result.task.completedDates, next);
-      data.skippedDates = remapOccurrenceDates(result.task.skippedDates, next);
+      data.completedDates = remapOccurrenceDates(result.task.completedDates, next, req.timeZone);
+      data.skippedDates = remapOccurrenceDates(result.task.skippedDates, next, req.timeZone);
     } else {
       // No longer a series — per-occurrence state has nothing left to refer to.
       data.completedDates = [];

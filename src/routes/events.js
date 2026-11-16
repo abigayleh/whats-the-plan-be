@@ -139,7 +139,7 @@ router.get('/', async (req, res) => {
 
   const result = [];
   for (const ev of events)
-    for (const occ of expandOccurrences(ev, startDate, endDate)) result.push(serialize(ev, occ));
+    for (const occ of expandOccurrences(ev, startDate, endDate, req.timeZone)) result.push(serialize(ev, occ));
   result.sort((a, b) => new Date(a.startAt) - new Date(b.startAt));
   res.json(result);
 });
