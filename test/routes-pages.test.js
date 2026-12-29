@@ -29,3 +29,11 @@ describe('POST /api/pages/reorder (pre-DB shape validation)', () => {
     expect(res.body.error).toMatch(/orderedIds/i);
   });
 });
+// baseVersion is shape-checked before the page is loaded, so a bad one never reaches the DB.
+describe('PATCH /api/pages/:id (pre-DB baseVersion validation)', () => {
+  it('400 when baseVersion is not an integer', async () => {
+    const res = await request(app).patch('/api/pages/p1').set(auth).send({ content: {}, baseVersion: '3' });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/baseVersion/i);
+  });
+});

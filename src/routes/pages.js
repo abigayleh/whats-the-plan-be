@@ -16,6 +16,7 @@ const serializeMeta = (page) => ({
   groupId: page.groupId,
   parentId: page.parentId,
   position: page.position,
+  contentVersion: page.contentVersion,
   createdAt: page.createdAt,
   updatedAt: page.updatedAt,
 });
@@ -29,7 +30,7 @@ const emitScoped = (page, type, payload) =>
 // Metadata only — the tree endpoint never pulls the (potentially large) content JSON.
 const metaSelect = {
   id: true, title: true, icon: true, ownerId: true, createdById: true,
-  groupId: true, parentId: true, position: true, createdAt: true, updatedAt: true,
+  groupId: true, parentId: true, position: true, contentVersion: true, createdAt: true, updatedAt: true,
 };
 
 // Validates title/icon/content present in body. `partial` skips required checks (PATCH).
@@ -134,6 +135,9 @@ router.post('/', async (req, res) => {
 });
 
 router.patch('/:id', async (req, res) => {
+  const { baseVersion } = req.body || {};
+  if (baseVersion !== undefined && !Number.isInteger(baseVersion))
+    return res.status(400).json({ error: 'baseVersion must be an integer' });
   const access = await loadPageAccess(req.params.id, req.userId);
   if (access.error) return res.status(access.status).json({ error: access.error });
   if (!access.canManage) return res.status(403).json({ error: 'Not allowed to modify this page' });
@@ -149,6 +153,21 @@ router.patch('/:id', async (req, res) => {
     if (parentId && (await wouldCycle(req.params.id, parentId)))
       return res.status(400).json({ error: 'A page cannot be nested under itself' });
     data.parentId = parentId;
+  }
+
+  // A content save made from an older copy than the server's is refused, never merged over it.
+  // Saves without baseVersion (older app builds) still land, last-write-wins.
+  if (data.content !== undefined) {
+    data.contentVersion = { increment: 1 };
+    const where = { id: req.params.id };
+    if (baseVersion !== undefined) where.contentVersion = baseVersion;
+    const { count } = await prisma.page.updateMany({ where, data });
+    const page = await prisma.page.findUnique({ where: { id: req.params.id } });
+    if (!page) return res.status(404).json({ error: 'Page not found' });
+    if (!count) return res.status(409).json({ error: 'PAGE_CONFLICT', page: serializePage(page) });
+    const payload = serializePage(page);
+    emitScoped(page, 'page:updated', payload);
+    return res.json(payload);
   }
 
   const page = await prisma.page.update({ where: { id: req.params.id }, data });

@@ -265,6 +265,7 @@ model Page {
   parent      Page?    @relation("PageTree", fields: [parentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   children    Page[]   @relation("PageTree")
   position    Int          @default(0) // manual order among siblings; title breaks ties
+  contentVersion Int       @default(0) // bumped by content writes only; guards stale saves
   attachments Attachment[] // images embedded in `content`, referenced there by id
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt // Page-only: drives recently-edited sorting
