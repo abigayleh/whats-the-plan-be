@@ -80,8 +80,24 @@ router.delete('/me', blockDemoAccount, async (req, res) => {
     }
     const remainingGroupIds = memberships.map((m) => m.groupId).filter((id) => !soleAdminGroupIds.includes(id));
 
+    // Every file about to lose its row: anything in a group that goes with this account, and
+    // anything in its private lists and pages. Collected first — the deletes below cascade them away.
+    const doomed = await tx.attachment.findMany({
+      where: {
+        OR: [
+          { task: { list: { groupId: { in: soleAdminGroupIds } } } },
+          { message: { conversation: { groupId: { in: soleAdminGroupIds } } } },
+          { page: { groupId: { in: soleAdminGroupIds } } },
+          { task: { list: { groupId: null, ownerId: userId } } },
+          { page: { groupId: null, ownerId: userId } },
+        ],
+      },
+      select: { storedPath: true },
+    });
+    const orphanedFilePaths = doomed.map((a) => a.storedPath);
+
     for (const groupId of soleAdminGroupIds) {
-      await tx.group.delete({ where: { id: groupId } }); // DB cascades members/lists/tasks/events/polls/conversations
+      await tx.group.delete({ where: { id: groupId } }); // DB cascades members/lists/tasks/events/polls/conversations/pages
     }
     // Other groups: just leave. Created content is orphaned, same as the existing leave endpoint.
     if (remainingGroupIds.length) {
@@ -89,16 +105,15 @@ router.delete('/me', blockDemoAccount, async (req, res) => {
     }
 
     // Private content has no other viewer once the account is gone — delete it outright.
-    const personalLists = await tx.list.findMany({
-      where: { groupId: null, ownerId: userId },
-      include: { tasks: { include: { attachments: true } } },
-    });
-    const orphanedFilePaths = personalLists.flatMap((l) =>
-      l.tasks.flatMap((t) => t.attachments.map((a) => a.storedPath))
-    );
     await tx.list.deleteMany({ where: { groupId: null, ownerId: userId } }); // cascades tasks -> attachments
     await tx.event.deleteMany({ where: { groupId: null, createdById: userId } });
     await tx.itinerary.deleteMany({ where: { groupId: null, createdById: userId } });
+    // Page.parent is NoAction, so detach any page left hanging under one of these before deleting.
+    const privatePages = { groupId: null, ownerId: userId };
+    const pageIds = (await tx.page.findMany({ where: privatePages, select: { id: true } })).map((p) => p.id);
+    await tx.page.updateMany({ where: { parentId: { in: pageIds }, id: { notIn: pageIds } }, data: { parentId: null } });
+    await tx.page.deleteMany({ where: privatePages }); // cascades attachments
+    await tx.listPlacement.deleteMany({ where: { userId } }); // no FK to User, so nothing else clears it
 
     // Hard FK constraints on User that must be cleared before the row can be deleted.
     // (Task.assignedToId is onDelete: SetNull, so the DB handles that one automatically.)
@@ -111,7 +126,7 @@ router.delete('/me', blockDemoAccount, async (req, res) => {
     return { soleAdminGroupIds, remainingGroupIds, orphanedFilePaths };
   });
 
-  // Best-effort disk cleanup for the personal attachments just removed — not part of the DB transaction.
+  // Best-effort storage cleanup for the attachments just removed — not part of the DB transaction.
   await Promise.all(orphanedFilePaths.map((p) => deleteFile(p).catch(() => {})));
 
   for (const groupId of soleAdminGroupIds) {
