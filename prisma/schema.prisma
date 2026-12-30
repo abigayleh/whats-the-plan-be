@@ -170,6 +170,19 @@ model Task {
   // Set when status becomes DONE, cleared when it is un-done. Drives the old-to-do sweep;
   // null on a recurring series, which completes per-occurrence and is never swept.
   completedAt    DateTime?
+  placements     TaskPlacement[]
+}
+
+// Per-user order of to-dos within a day — a personal overlay like ListPlacement, so anyone
+// who can see a to-do can arrange it without needing edit rights.
+model TaskPlacement {
+  userId    String
+  taskId    String
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  position  Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@id([userId, taskId])
 }
 
 model Attachment {

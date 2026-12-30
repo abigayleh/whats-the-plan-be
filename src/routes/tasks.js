@@ -1,7 +1,8 @@
 const express = require('express');
 const { Prisma } = require('@prisma/client');
 const prisma = require('../lib/prisma');
-const { serializeTask } = require('./lists');
+const { serializeTask, placementFor } = require('./lists');
+const { emitToUser } = require('../socket');
 const { expandOccurrences, isValidRule, withoutSkipped } = require('../lib/recurrence');
 const { resolveOccurrenceDates } = require('../lib/occurrenceDates');
 const { loadListAccess } = require('../lib/listAccess');
@@ -80,10 +81,39 @@ router.get('/calendar', async (req, res) => {
         { recurrenceRule: { not: Prisma.DbNull } },
       ],
     },
-    include: { ...taskInclude, list: { select: { groupId: true } } },
+    include: { ...taskInclude, list: { select: { groupId: true } }, placements: placementFor(req.userId) },
     orderBy: { dueDate: 'asc' },
   });
   res.json(tasks.flatMap((task) => expandTask(task, startDate, endDate, req.timeZone)));
+});
+
+const MAX_ORDER_IDS = 500;
+
+// Persist this user's order for a set of to-dos (one day's worth). Body: { taskIds: [...] },
+// position = index. Personal overlay, so only visible to-dos count and only the caller is told.
+router.put('/order', async (req, res) => {
+  const ids = req.body?.taskIds;
+  if (!Array.isArray(ids) || ids.length === 0 || ids.length > MAX_ORDER_IDS
+    || !ids.every((id) => typeof id === 'string') || new Set(ids).size !== ids.length)
+    return res.status(400).json({ error: `taskIds must be 1–${MAX_ORDER_IDS} unique ids` });
+
+  const groupIds = await memberGroups(req.userId);
+  const visible = await prisma.task.findMany({
+    where: { id: { in: ids }, list: visibleListFilter(req.userId, groupIds) },
+    select: { id: true },
+  });
+  const visibleIds = new Set(visible.map((t) => t.id));
+  const placed = ids.filter((id) => visibleIds.has(id));
+
+  await prisma.$transaction(placed.map((taskId, position) =>
+    prisma.taskPlacement.upsert({
+      where: { userId_taskId: { userId: req.userId, taskId } },
+      create: { userId: req.userId, taskId, position },
+      update: { position },
+    })));
+
+  emitToUser(req.userId, 'tasks:arranged', { taskIds: placed });
+  res.json({ ok: true });
 });
 
 // Nudges the assignee with a push, for a to-do someone else is waiting on. Viewing rights are

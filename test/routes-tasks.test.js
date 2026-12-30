@@ -25,3 +25,27 @@ describe('GET /api/tasks/calendar (pre-DB window validation)', () => {
     expect(res.body.error).toMatch(/end must be after start/i);
   });
 });
+// PUT /order validates its body before touching the database.
+describe('PUT /api/tasks/order (pre-DB body validation)', () => {
+  const put = (body) => request(app).put('/api/tasks/order').set(auth).send(body);
+
+  it('400 when taskIds is missing or empty', async () => {
+    expect((await put({})).status).toBe(400);
+    expect((await put({ taskIds: [] })).status).toBe(400);
+  });
+
+  it('400 on non-string or duplicate ids', async () => {
+    expect((await put({ taskIds: ['a', 2] })).status).toBe(400);
+    expect((await put({ taskIds: ['a', 'a'] })).status).toBe(400);
+  });
+
+  it('400 when too many ids are sent', async () => {
+    const taskIds = Array.from({ length: 501 }, (_, i) => `t${i}`);
+    expect((await put({ taskIds })).status).toBe(400);
+  });
+
+  it('401 without a token', async () => {
+    const res = await request(app).put('/api/tasks/order').send({ taskIds: ['a'] });
+    expect(res.status).toBe(401);
+  });
+});

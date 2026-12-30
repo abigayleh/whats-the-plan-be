@@ -53,7 +53,12 @@ const serializeTask = (task) => ({
   location: task.location ?? null,
   // Surfaced when the task's list is included; null everywhere else (non-itinerary tasks).
   itineraryId: task.list?.itineraryId ?? null,
+  // The caller's own order, only when the query loaded their placement (see placementFor).
+  ...(task.placements && { position: task.placements[0]?.position ?? null }),
 });
+
+// Include clause that loads just the caller's TaskPlacement, for serializeTask's `position`.
+const placementFor = (userId) => ({ where: { userId }, select: { position: true } });
 
 const taskInclude = { attachments: true, assignee: true };
 
@@ -286,7 +291,7 @@ router.get('/:listId/tasks', async (req, res) => {
   if (access.error) return res.status(access.status).json({ error: access.error });
   const tasks = await prisma.task.findMany({
     where: { listId: req.params.listId },
-    include: taskInclude,
+    include: { ...taskInclude, placements: placementFor(req.userId) },
     orderBy: { createdAt: 'asc' },
   });
   res.json(tasks.map(serializeTask));
@@ -438,4 +443,4 @@ async function emitTaskUpdated(taskId) {
   if (task) emitScoped(task.list, 'task:updated', serializeTask(task));
 }
 
-module.exports = { router, serializeTask, emitTaskUpdated };
+module.exports = { router, serializeTask, placementFor, emitTaskUpdated };
